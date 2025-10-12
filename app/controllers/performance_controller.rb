@@ -143,7 +143,14 @@ class PerformanceController < PublicController
     file_path = Rails.root.join('public', 'perf_samples', 'sample.mp4')
 
     if File.exist?(file_path)
-      send_file file_path, type: 'video/mp4', disposition: 'attachment', filename: 'sample.mp4'
+      # Check if request is from automated test (via fetch) or manual download
+      if request.headers['Sec-Fetch-Dest'] == 'empty' || params[:inline] == 'true'
+        # Serve inline for automated tests
+        send_file file_path, type: 'video/mp4', disposition: 'inline'
+      else
+        # Force download for manual clicks
+        send_file file_path, type: 'video/mp4', disposition: 'attachment', filename: 'sample.mp4'
+      end
     else
       render json: { status: 'error', error: 'Sample file not found' }, status: :not_found
     end

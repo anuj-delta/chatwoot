@@ -202,6 +202,7 @@
       border-radius: 12px;
       padding: 24px;
       box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
+      grid-column: 1 / -1;
     }
 
     .log-output {
@@ -487,25 +488,22 @@
             <span class="metric-value" id="downloadSpeed">-</span>
           </div>
         </div>
-        <div style="display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: start;">
-          <div>
-            <input type="file" id="fileInput" style="display: block; margin-bottom: 12px; padding: 8px; border: 1px solid #d1d5db; border-radius: 4px; width: 100%; cursor: pointer;">
-            <button class="btn btn-primary" id="testFileTransferBtn" style="width: 100%;">
-              <span>Test Upload & Download</span>
-            </button>
+        <div style="display: flex; gap: 12px; align-items: center; margin-top: 12px;">
+          <div style="flex: 1; padding: 12px; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; font-size: 14px; color: #666;">
+            ℹ️ File transfer test will run automatically using a 50MB sample file
           </div>
-          <a href="/perf/sample" download class="btn btn-secondary" style="text-decoration: none; display: inline-flex; justify-content: center; align-items: center; white-space: nowrap; height: 100%; padding: 12px 24px;">
-            📥 Download Sample File (50MB)
-          </a>
         </div>
       </div>
     </div>
 
-    <div class="log-section">
+    <!-- Log Section - Full Width -->
+    <div class="grid" style="margin-bottom: 0;">
+      <div class="log-section">
       <h2>📊 Detailed Test Log</h2>
       <div class="log-output" id="logOutput">
         <div class="log-line info">Ready to run tests...</div>
       </div>
+    </div>
     </div>
   </div>
 
@@ -964,24 +962,28 @@
 
     // Test 7: File Transfer (Upload & Download)
     async function testFileTransfer() {
-      const fileInput = document.getElementById('fileInput');
-      const file = fileInput.files[0];
-
-      if (!file) {
-        log('⚠ No file selected for transfer test', 'warning');
-        alert('Please select a file first');
-        return;
-      }
-
       log('Testing file transfer (upload & download)...', 'info');
       setStatus(document.getElementById('statusFileTransfer'), 'testing');
       document.getElementById('fileTransferError').style.display = 'none';
 
-      const testBtn = document.getElementById('testFileTransferBtn');
-      testBtn.disabled = true;
-      testBtn.innerHTML = '<div class="spinner"></div><span>Testing...</span>';
+      let file = null;
 
       try {
+        // Download sample file first
+        log('  → Downloading sample file for testing...', 'info');
+        const sampleResponse = await fetch('/perf/sample', {
+          method: 'GET',
+          cache: 'no-store'
+        });
+
+        if (!sampleResponse.ok) {
+          throw new Error('Failed to download sample file');
+        }
+
+        const blob = await sampleResponse.blob();
+        file = new File([blob], 'sample.mp4', { type: 'video/mp4' });
+        log(`  ✓ Sample file downloaded: ${(file.size / 1024 / 1024).toFixed(2)} MB`, 'success');
+
         // Test Upload
         log(`  → Uploading file: ${file.name} (${(file.size / 1024 / 1024).toFixed(2)} MB)`, 'info');
         const formData = new FormData();
@@ -1088,9 +1090,6 @@
         errorBadge.style.display = 'inline-block';
 
         log(`✗ File transfer test error: ${error.message}`, 'error');
-      } finally {
-        testBtn.disabled = false;
-        testBtn.innerHTML = '<span>Test Upload & Download</span>';
       }
     }
 
@@ -1178,6 +1177,9 @@
         await new Promise(resolve => setTimeout(resolve, 500));
 
         await testGeoIP();
+        await new Promise(resolve => setTimeout(resolve, 500));
+
+        await testFileTransfer();
 
         log('', 'info');
         log('=== All Tests Complete ===', 'success');
@@ -1185,6 +1187,12 @@
         // Show copy and download buttons after tests complete
         document.getElementById('copyBtn').style.display = 'inline-flex';
         document.getElementById('downloadBtn').style.display = 'inline-flex';
+
+        // Auto-download report
+        log('Auto-downloading test report...', 'info');
+        setTimeout(() => {
+          downloadReport();
+        }, 1000);
       } catch (error) {
         log(`Error running tests: ${error.message}`, 'error');
       }
@@ -1307,15 +1315,16 @@
 
       lines.push('--- GEOIP INFORMATION ---');
       if (testResults.geoip.success) {
-        lines.push(`Continent: ${testResults.geoip.continent || 'N/A'} (${testResults.geoip.continentCode || 'N/A'})`);
-        lines.push(`Country: ${testResults.geoip.country || 'N/A'} (${testResults.geoip.countryCode || 'N/A'})`);
-        lines.push(`Capital: ${testResults.geoip.capital || 'N/A'}`);
-        lines.push(`Region: ${testResults.geoip.region || 'N/A'} (${testResults.geoip.regionCode || 'N/A'})`);
-        lines.push(`City: ${testResults.geoip.city || 'N/A'}`);
-        lines.push(`Postal Code: ${testResults.geoip.postal_Code || 'N/A'}`);
-        if (testResults.geoip.connection) {
-          lines.push(`ISP Number: ${testResults.geoip.connection.number || 'N/A'}`);
-          lines.push(`ISP Organization: ${testResults.geoip.connection.org || 'N/A'}`);
+        const geoData = testResults.geoip.data || testResults.geoip;
+        lines.push(`Continent: ${geoData.continent || 'N/A'} (${geoData.continentCode || 'N/A'})`);
+        lines.push(`Country: ${geoData.country || 'N/A'} (${geoData.countryCode || 'N/A'})`);
+        lines.push(`Capital: ${geoData.capital || 'N/A'}`);
+        lines.push(`Region: ${geoData.region || 'N/A'} (${geoData.regionCode || 'N/A'})`);
+        lines.push(`City: ${geoData.city || 'N/A'}`);
+        lines.push(`Postal Code: ${geoData.postal_Code || 'N/A'}`);
+        if (geoData.connection) {
+          lines.push(`ISP Number: ${geoData.connection.number || 'N/A'}`);
+          lines.push(`ISP Organization: ${geoData.connection.org || 'N/A'}`);
         }
       } else {
         lines.push(`Status: Failed`);
@@ -1352,8 +1361,8 @@
       }
     });
 
-    // Download report
-    document.getElementById('downloadBtn').addEventListener('click', () => {
+    // Download report function
+    function downloadReport() {
       const report = generateReport();
       const blob = new Blob([report], { type: 'text/plain' });
       const url = URL.createObjectURL(blob);
@@ -1365,13 +1374,13 @@
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
       log('Report downloaded', 'success');
-    });
+    }
+
+    // Download report button click handler
+    document.getElementById('downloadBtn').addEventListener('click', downloadReport);
 
     // Run tests button
     document.getElementById('runTests').addEventListener('click', runAllTests);
-
-    // File transfer test button
-    document.getElementById('testFileTransferBtn').addEventListener('click', testFileTransfer);
 
     // Auto-run browser and network info on load
     window.addEventListener('load', () => {
