@@ -60,6 +60,54 @@ class PerformanceController < PublicController
     end
   end
 
+  def direct_upload_url
+    # Simulate ActiveStorage::DirectUploadsController for direct S3 uploads
+    # This mimics the real attachment upload flow
+    begin
+      blob = ActiveStorage::Blob.create_before_direct_upload!(
+        filename: params[:filename] || 'sample.mp4',
+        byte_size: params[:byte_size] || 50.megabytes,
+        checksum: params[:checksum] || Base64.strict_encode64(SecureRandom.random_bytes(16)),
+        content_type: params[:content_type] || 'video/mp4'
+      )
+
+      # Get storage region
+      region = case ENV.fetch('ACTIVE_STORAGE_SERVICE', 'local')
+               when 'amazon'
+                 ENV.fetch('AWS_REGION', 'unknown')
+               when 's3_compatible'
+                 ENV.fetch('STORAGE_REGION', 'unknown')
+               when 'google'
+                 ENV.fetch('GCS_PROJECT', 'unknown')
+               when 'microsoft'
+                 ENV.fetch('AZURE_STORAGE_ACCOUNT_NAME', 'unknown')
+               else
+                 'local'
+               end
+
+      render json: {
+        status: 'success',
+        blob_id: blob.id,
+        signed_id: blob.signed_id,
+        key: blob.key,
+        direct_upload: {
+          url: blob.service_url_for_direct_upload,
+          headers: blob.service_headers_for_direct_upload
+        },
+        storage_service: ActiveStorage::Blob.service.name,
+        region: region
+      }
+    rescue StandardError => e
+      Rails.logger.error "Direct upload URL generation error: #{e.class.name} - #{e.message}"
+      Rails.logger.error e.backtrace.join("\n")
+      render json: {
+        status: 'error',
+        error: e.message,
+        error_class: e.class.name
+      }, status: :internal_server_error
+    end
+  end
+
   def upload_file
     # Test file upload to storage (S3/GCS/Azure)
     start_time = Time.current
@@ -143,7 +191,14 @@ class PerformanceController < PublicController
     file_path = Rails.root.join('public', 'perf_samples', 'sample.mp4')
 
     if File.exist?(file_path)
-      send_file file_path, type: 'video/mp4', disposition: 'attachment', filename: 'sample.mp4'
+      # Check if request is from automated test (via fetch) or manual download
+      if request.headers['Sec-Fetch-Dest'] == 'empty' || params[:inline] == 'true'
+        # Serve inline for automated tests
+        send_file file_path, type: 'video/mp4', disposition: 'inline'
+      else
+        # Force download for manual clicks
+        send_file file_path, type: 'video/mp4', disposition: 'attachment', filename: 'sample.mp4'
+      end
     else
       render json: { status: 'error', error: 'Sample file not found' }, status: :not_found
     end
