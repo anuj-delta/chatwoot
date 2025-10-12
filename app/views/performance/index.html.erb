@@ -113,6 +113,16 @@
       box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
     }
 
+    .card.span-2 {
+      grid-column: span 2;
+    }
+
+    @media (max-width: 900px) {
+      .card.span-2 {
+        grid-column: span 1;
+      }
+    }
+
     .card h2 {
       font-size: 18px;
       margin-bottom: 16px;
@@ -192,6 +202,7 @@
       border-radius: 12px;
       padding: 24px;
       box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
+      grid-column: 1 / -1;
     }
 
     .log-output {
@@ -438,10 +449,9 @@
           </div>
         </div>
       </div>
-    </div>
 
-    <!-- File Transfer Test - Full Width Section -->
-    <div class="card" style="margin-bottom: 24px;">
+      <!-- File Transfer Test - Spans 2 columns -->
+      <div class="card span-2">
       <h2>
         <span class="status pending" id="statusFileTransfer"></span>
         File Transfer Test
@@ -478,26 +488,22 @@
             <span class="metric-value" id="downloadSpeed">-</span>
           </div>
         </div>
-        <div style="display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: start;">
-          <div>
-            <input type="file" id="fileInput" style="display: block; margin-bottom: 12px; padding: 8px; border: 1px solid #d1d5db; border-radius: 4px; width: 100%; cursor: pointer;">
-            <button class="btn btn-primary" id="testFileTransferBtn" style="width: 100%;">
-              <span>Test Upload & Download</span>
-            </button>
+        <div style="display: flex; gap: 12px; align-items: center; margin-top: 12px;">
+          <div style="flex: 1; padding: 12px; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; font-size: 14px; color: #666;">
+            ℹ️ File transfer test will run automatically using a 50MB sample file
           </div>
-          <a href="/perf/sample" download class="btn btn-secondary" style="text-decoration: none; display: inline-flex; justify-content: center; align-items: center; white-space: nowrap; height: 100%; padding: 12px 24px;">
-            📥 Download Sample File (50MB)
-          </a>
         </div>
       </div>
-    </div>
 
-    <div class="log-section">
-      <h2>📊 Detailed Test Log</h2>
-      <div class="log-output" id="logOutput">
-        <div class="log-line info">Ready to run tests...</div>
-      </div>
+ 
     </div>
+         <!-- Log Section - Full Width -->
+      <div class="log-section">
+        <h2>📊 Detailed Test Log</h2>
+        <div class="log-output" id="logOutput">
+          <div class="log-line info">Ready to run tests...</div>
+        </div>
+      </div>
   </div>
 
   <script>
@@ -955,50 +961,123 @@
 
     // Test 7: File Transfer (Upload & Download)
     async function testFileTransfer() {
-      const fileInput = document.getElementById('fileInput');
-      const file = fileInput.files[0];
-
-      if (!file) {
-        log('⚠ No file selected for transfer test', 'warning');
-        alert('Please select a file first');
-        return;
-      }
-
       log('Testing file transfer (upload & download)...', 'info');
       setStatus(document.getElementById('statusFileTransfer'), 'testing');
       document.getElementById('fileTransferError').style.display = 'none';
 
-      const testBtn = document.getElementById('testFileTransferBtn');
-      testBtn.disabled = true;
-      testBtn.innerHTML = '<div class="spinner"></div><span>Testing...</span>';
+      let file = null;
 
       try {
-        // Test Upload
-        log(`  → Uploading file: ${file.name} (${(file.size / 1024 / 1024).toFixed(2)} MB)`, 'info');
-        const formData = new FormData();
-        formData.append('file', file);
-
-        const uploadStart = performance.now();
-        const uploadResponse = await fetch('/perf/upload', {
-          method: 'POST',
-          body: formData
+        // Download sample file first
+        log('  → Downloading sample file for testing...', 'info');
+        const sampleResponse = await fetch('/perf/sample', {
+          method: 'GET',
+          cache: 'no-store'
         });
 
-        const uploadData = await uploadResponse.json();
+        if (!sampleResponse.ok) {
+          log(`  ✗ Sample file download failed`, 'error');
+          log(`    Status: ${sampleResponse.status} ${sampleResponse.statusText}`, 'error');
+          log(`    URL: ${sampleResponse.url}`, 'error');
+          
+          // Log response headers
+          const headers = {};
+          sampleResponse.headers.forEach((value, key) => {
+            headers[key] = value;
+          });
+          log(`    Headers: ${JSON.stringify(headers, null, 2)}`, 'error');
+          
+          throw new Error(`Failed to download sample file (${sampleResponse.status} ${sampleResponse.statusText})`);
+        }
 
-        if (!uploadResponse.ok || uploadData.status !== 'success') {
-          throw new Error(uploadData.error || 'Upload failed');
+        const blob = await sampleResponse.blob();
+        file = new File([blob], 'sample.mp4', { type: 'video/mp4' });
+        log(`  ✓ Sample file downloaded: ${(file.size / 1024 / 1024).toFixed(2)} MB`, 'success');
+
+        // Step 1: Get direct upload URL (simulates real attachment flow)
+        log(`  → Requesting direct upload URL for: ${file.name} (${(file.size / 1024 / 1024).toFixed(2)} MB)`, 'info');
+        
+        const directUploadResponse = await fetch('/perf/direct_upload_url', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            filename: file.name,
+            byte_size: file.size,
+            content_type: file.type
+          })
+        });
+
+        let directUploadData;
+        try {
+          directUploadData = await directUploadResponse.json();
+        } catch (parseError) {
+          log(`  ✗ Failed to parse direct upload URL response as JSON`, 'error');
+          log(`    Status: ${directUploadResponse.status} ${directUploadResponse.statusText}`, 'error');
+          log(`    URL: ${directUploadResponse.url}`, 'error');
+          
+          const headers = {};
+          directUploadResponse.headers.forEach((value, key) => {
+            headers[key] = value;
+          });
+          log(`    Headers: ${JSON.stringify(headers, null, 2)}`, 'error');
+          
+          const responseText = await directUploadResponse.text();
+          log(`    Response Body: ${responseText.substring(0, 500)}`, 'error');
+          
+          throw new Error(`Direct upload URL request failed (${directUploadResponse.status} ${directUploadResponse.statusText})`);
+        }
+
+        if (!directUploadResponse.ok || directUploadData.status !== 'success') {
+          log(`  ✗ Failed to get direct upload URL`, 'error');
+          log(`    Status: ${directUploadResponse.status} ${directUploadResponse.statusText}`, 'error');
+          log(`    Response Data: ${JSON.stringify(directUploadData, null, 2)}`, 'error');
+          
+          throw new Error(directUploadData.error || `Direct upload URL request failed (${directUploadResponse.status})`);
+        }
+
+        log(`  ✓ Got direct upload URL (Storage: ${directUploadData.storage_service}, Region: ${directUploadData.region})`, 'success');
+
+        // Step 2: Upload directly to S3 (bypassing Rails server)
+        log(`  → Uploading directly to S3...`, 'info');
+        const uploadStart = performance.now();
+        
+        const s3UploadResponse = await fetch(directUploadData.direct_upload.url, {
+          method: 'PUT',
+          headers: directUploadData.direct_upload.headers,
+          body: file
+        });
+
+        if (!s3UploadResponse.ok) {
+          log(`  ✗ Direct S3 upload failed`, 'error');
+          log(`    Status: ${s3UploadResponse.status} ${s3UploadResponse.statusText}`, 'error');
+          log(`    URL: ${s3UploadResponse.url}`, 'error');
+          
+          const headers = {};
+          s3UploadResponse.headers.forEach((value, key) => {
+            headers[key] = value;
+          });
+          log(`    Headers: ${JSON.stringify(headers, null, 2)}`, 'error');
+          
+          const responseText = await s3UploadResponse.text();
+          log(`    Response Body: ${responseText.substring(0, 500)}`, 'error');
+          
+          throw new Error(`S3 upload failed (${s3UploadResponse.status} ${s3UploadResponse.statusText})`);
         }
 
         const uploadEnd = performance.now();
         const actualUploadTime = Math.round(uploadEnd - uploadStart);
+        const uploadThroughput = file.size > 0 
+          ? ((file.size * 8.0 / 1024.0 / 1024.0) / (actualUploadTime / 1000.0)).toFixed(2)
+          : 0;
 
-        log(`  ✓ Upload complete: ${actualUploadTime}ms (${uploadData.throughput_mbps} Mbps)`, 'success');
+        log(`  ✓ Direct S3 upload complete: ${actualUploadTime}ms (${uploadThroughput} Mbps)`, 'success');
 
         // Display upload results
-        document.getElementById('storageService').textContent = uploadData.storage_service || 'Unknown';
-        document.getElementById('storageRegion').textContent = uploadData.region || '-';
-        document.getElementById('fileSize').textContent = uploadData.file_size_mb + ' MB';
+        document.getElementById('storageService').textContent = directUploadData.storage_service || 'Unknown';
+        document.getElementById('storageRegion').textContent = directUploadData.region || '-';
+        document.getElementById('fileSize').textContent = (file.size / 1024.0 / 1024.0).toFixed(2) + ' MB';
 
         // Format upload time
         const uploadTimeDisplay = actualUploadTime >= 1000
@@ -1007,27 +1086,40 @@
         document.getElementById('uploadTime').textContent = uploadTimeDisplay;
         document.getElementById('uploadTime').className = 'metric-value ' + getColorClass(actualUploadTime, 2000, 5000);
 
-        document.getElementById('uploadSpeed').textContent = uploadData.throughput_mbps + ' Mbps';
+        document.getElementById('uploadSpeed').textContent = uploadThroughput + ' Mbps';
         document.getElementById('uploadSpeed').className = 'metric-value ' + getColorClass(actualUploadTime, 2000, 5000);
 
-        // Test Download
-        log('  → Testing download speed...', 'info');
+        // Step 3: Test download using signed URL (Rails will redirect to S3 signed URL)
+        log('  → Testing download speed from S3 (via signed URL)...', 'info');
         const downloadStart = performance.now();
-        const downloadResponse = await fetch(uploadData.download_url, {
+        
+        // Use Rails ActiveStorage redirect endpoint which generates signed S3 URL
+        const downloadResponse = await fetch(`/rails/active_storage/blobs/redirect/${directUploadData.signed_id}/${encodeURIComponent(file.name)}`, {
           method: 'GET',
           cache: 'no-store'
         });
 
         if (!downloadResponse.ok) {
-          throw new Error('Download failed');
+          log(`  ✗ Download failed`, 'error');
+          log(`    Status: ${downloadResponse.status} ${downloadResponse.statusText}`, 'error');
+          log(`    URL: ${downloadResponse.url}`, 'error');
+          
+          // Log response headers
+          const headers = {};
+          downloadResponse.headers.forEach((value, key) => {
+            headers[key] = value;
+          });
+          log(`    Headers: ${JSON.stringify(headers, null, 2)}`, 'error');
+          
+          throw new Error(`Download failed (${downloadResponse.status} ${downloadResponse.statusText})`);
         }
 
         // Read the entire response to measure actual download time
         await downloadResponse.blob();
         const downloadEnd = performance.now();
         const downloadTime = Math.round(downloadEnd - downloadStart);
-        const downloadThroughput = uploadData.file_size > 0
-          ? ((uploadData.file_size * 8.0 / 1024.0 / 1024.0) / (downloadTime / 1000.0)).toFixed(2)
+        const downloadThroughput = file.size > 0
+          ? ((file.size * 8.0 / 1024.0 / 1024.0) / (downloadTime / 1000.0)).toFixed(2)
           : 0;
 
         log(`  ✓ Download complete: ${downloadTime}ms (${downloadThroughput} Mbps)`, 'success');
@@ -1047,15 +1139,16 @@
         // Store results
         testResults.fileTransfer = {
           fileName: file.name,
-          fileSize: uploadData.file_size,
-          fileSizeMB: uploadData.file_size_mb,
-          storageService: uploadData.storage_service,
-          region: uploadData.region,
+          fileSize: file.size,
+          fileSizeMB: (file.size / 1024.0 / 1024.0).toFixed(2),
+          storageService: directUploadData.storage_service,
+          region: directUploadData.region,
           uploadTime: actualUploadTime,
-          uploadThroughput: uploadData.throughput_mbps,
+          uploadThroughput: uploadThroughput,
           downloadTime: downloadTime,
           downloadThroughput: downloadThroughput,
-          blobId: uploadData.blob_id
+          blobId: directUploadData.blob_id,
+          uploadMethod: 'direct_s3'
         };
 
         setStatus(document.getElementById('statusFileTransfer'), 'success');
@@ -1064,7 +1157,7 @@
 
         // Cleanup uploaded file
         log('  → Cleaning up test file...', 'info');
-        await fetch(`/perf/cleanup/${uploadData.blob_id}`, {
+        await fetch(`/perf/cleanup/${directUploadData.blob_id}`, {
           method: 'DELETE'
         });
         log('  ✓ Test file deleted', 'success');
@@ -1079,9 +1172,6 @@
         errorBadge.style.display = 'inline-block';
 
         log(`✗ File transfer test error: ${error.message}`, 'error');
-      } finally {
-        testBtn.disabled = false;
-        testBtn.innerHTML = '<span>Test Upload & Download</span>';
       }
     }
 
@@ -1101,9 +1191,9 @@
         if (response.ok && data.success) {
           testResults.geoip = data;
 
-          const location = `${data.city || 'Unknown'}, ${data.region || 'Unknown'}`;
-          const isp = data.connection?.org || 'Unknown';
-          const country = `${data.country || 'Unknown'} (${data.countryCode || 'N/A'})`;
+          const location = `${data.data.city || 'Unknown'}, ${data.data.region || 'Unknown'}`;
+          const isp = data.data.connection?.org || 'Unknown';
+          const country = `${data.data.country || 'Unknown'} (${data.data.countryCode || 'N/A'})`;
 
           document.getElementById('geoipStatus').textContent = '✅ Retrieved';
           document.getElementById('geoipStatus').className = 'metric-value good';
@@ -1169,6 +1259,9 @@
         await new Promise(resolve => setTimeout(resolve, 500));
 
         await testGeoIP();
+        await new Promise(resolve => setTimeout(resolve, 500));
+
+        await testFileTransfer();
 
         log('', 'info');
         log('=== All Tests Complete ===', 'success');
@@ -1176,6 +1269,12 @@
         // Show copy and download buttons after tests complete
         document.getElementById('copyBtn').style.display = 'inline-flex';
         document.getElementById('downloadBtn').style.display = 'inline-flex';
+
+        // Auto-download report
+        log('Auto-downloading test report...', 'info');
+        setTimeout(() => {
+          downloadReport();
+        }, 1000);
       } catch (error) {
         log(`Error running tests: ${error.message}`, 'error');
       }
@@ -1298,15 +1397,16 @@
 
       lines.push('--- GEOIP INFORMATION ---');
       if (testResults.geoip.success) {
-        lines.push(`Continent: ${testResults.geoip.continent || 'N/A'} (${testResults.geoip.continentCode || 'N/A'})`);
-        lines.push(`Country: ${testResults.geoip.country || 'N/A'} (${testResults.geoip.countryCode || 'N/A'})`);
-        lines.push(`Capital: ${testResults.geoip.capital || 'N/A'}`);
-        lines.push(`Region: ${testResults.geoip.region || 'N/A'} (${testResults.geoip.regionCode || 'N/A'})`);
-        lines.push(`City: ${testResults.geoip.city || 'N/A'}`);
-        lines.push(`Postal Code: ${testResults.geoip.postal_Code || 'N/A'}`);
-        if (testResults.geoip.connection) {
-          lines.push(`ISP Number: ${testResults.geoip.connection.number || 'N/A'}`);
-          lines.push(`ISP Organization: ${testResults.geoip.connection.org || 'N/A'}`);
+        const geoData = testResults.geoip.data || testResults.geoip;
+        lines.push(`Continent: ${geoData.continent || 'N/A'} (${geoData.continentCode || 'N/A'})`);
+        lines.push(`Country: ${geoData.country || 'N/A'} (${geoData.countryCode || 'N/A'})`);
+        lines.push(`Capital: ${geoData.capital || 'N/A'}`);
+        lines.push(`Region: ${geoData.region || 'N/A'} (${geoData.regionCode || 'N/A'})`);
+        lines.push(`City: ${geoData.city || 'N/A'}`);
+        lines.push(`Postal Code: ${geoData.postal_Code || 'N/A'}`);
+        if (geoData.connection) {
+          lines.push(`ISP Number: ${geoData.connection.number || 'N/A'}`);
+          lines.push(`ISP Organization: ${geoData.connection.org || 'N/A'}`);
         }
       } else {
         lines.push(`Status: Failed`);
@@ -1343,8 +1443,8 @@
       }
     });
 
-    // Download report
-    document.getElementById('downloadBtn').addEventListener('click', () => {
+    // Download report function
+    function downloadReport() {
       const report = generateReport();
       const blob = new Blob([report], { type: 'text/plain' });
       const url = URL.createObjectURL(blob);
@@ -1356,13 +1456,13 @@
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
       log('Report downloaded', 'success');
-    });
+    }
+
+    // Download report button click handler
+    document.getElementById('downloadBtn').addEventListener('click', downloadReport);
 
     // Run tests button
     document.getElementById('runTests').addEventListener('click', runAllTests);
-
-    // File transfer test button
-    document.getElementById('testFileTransferBtn').addEventListener('click', testFileTransfer);
 
     // Auto-run browser and network info on load
     window.addEventListener('load', () => {
