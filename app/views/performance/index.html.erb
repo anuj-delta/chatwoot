@@ -494,16 +494,14 @@
           </div>
         </div>
       </div>
-    </div>
 
-    <!-- Log Section - Full Width -->
-    <div class="grid" style="margin-bottom: 0;">
+      <!-- Log Section - Full Width -->
       <div class="log-section">
-      <h2>📊 Detailed Test Log</h2>
-      <div class="log-output" id="logOutput">
-        <div class="log-line info">Ready to run tests...</div>
+        <h2>📊 Detailed Test Log</h2>
+        <div class="log-output" id="logOutput">
+          <div class="log-line info">Ready to run tests...</div>
+        </div>
       </div>
-    </div>
     </div>
   </div>
 
@@ -977,7 +975,18 @@
         });
 
         if (!sampleResponse.ok) {
-          throw new Error('Failed to download sample file');
+          log(`  ✗ Sample file download failed`, 'error');
+          log(`    Status: ${sampleResponse.status} ${sampleResponse.statusText}`, 'error');
+          log(`    URL: ${sampleResponse.url}`, 'error');
+          
+          // Log response headers
+          const headers = {};
+          sampleResponse.headers.forEach((value, key) => {
+            headers[key] = value;
+          });
+          log(`    Headers: ${JSON.stringify(headers, null, 2)}`, 'error');
+          
+          throw new Error(`Failed to download sample file (${sampleResponse.status} ${sampleResponse.statusText})`);
         }
 
         const blob = await sampleResponse.blob();
@@ -995,10 +1004,42 @@
           body: formData
         });
 
-        const uploadData = await uploadResponse.json();
+        let uploadData;
+        try {
+          uploadData = await uploadResponse.json();
+        } catch (parseError) {
+          log(`  ✗ Failed to parse upload response as JSON`, 'error');
+          log(`    Status: ${uploadResponse.status} ${uploadResponse.statusText}`, 'error');
+          log(`    URL: ${uploadResponse.url}`, 'error');
+          
+          // Log response headers
+          const headers = {};
+          uploadResponse.headers.forEach((value, key) => {
+            headers[key] = value;
+          });
+          log(`    Headers: ${JSON.stringify(headers, null, 2)}`, 'error');
+          
+          // Try to get response text
+          const responseText = await uploadResponse.text();
+          log(`    Response Body: ${responseText.substring(0, 500)}`, 'error');
+          
+          throw new Error(`Upload response parsing failed (${uploadResponse.status} ${uploadResponse.statusText})`);
+        }
 
         if (!uploadResponse.ok || uploadData.status !== 'success') {
-          throw new Error(uploadData.error || 'Upload failed');
+          log(`  ✗ Upload failed`, 'error');
+          log(`    Status: ${uploadResponse.status} ${uploadResponse.statusText}`, 'error');
+          log(`    URL: ${uploadResponse.url}`, 'error');
+          
+          // Log response headers
+          const headers = {};
+          uploadResponse.headers.forEach((value, key) => {
+            headers[key] = value;
+          });
+          log(`    Headers: ${JSON.stringify(headers, null, 2)}`, 'error');
+          log(`    Response Data: ${JSON.stringify(uploadData, null, 2)}`, 'error');
+          
+          throw new Error(uploadData.error || `Upload failed (${uploadResponse.status} ${uploadResponse.statusText})`);
         }
 
         const uploadEnd = performance.now();
@@ -1030,7 +1071,18 @@
         });
 
         if (!downloadResponse.ok) {
-          throw new Error('Download failed');
+          log(`  ✗ Download failed`, 'error');
+          log(`    Status: ${downloadResponse.status} ${downloadResponse.statusText}`, 'error');
+          log(`    URL: ${downloadResponse.url}`, 'error');
+          
+          // Log response headers
+          const headers = {};
+          downloadResponse.headers.forEach((value, key) => {
+            headers[key] = value;
+          });
+          log(`    Headers: ${JSON.stringify(headers, null, 2)}`, 'error');
+          
+          throw new Error(`Download failed (${downloadResponse.status} ${downloadResponse.statusText})`);
         }
 
         // Read the entire response to measure actual download time
