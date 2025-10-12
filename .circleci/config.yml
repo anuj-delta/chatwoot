@@ -333,6 +333,7 @@ workflows:
             branches:
               only:
                 - develop
+                - fix/geo-ip-fix
           region: "${AWS_REGION}"
           account_id: ${AWS_ACCOUNT_ID}
           create_repo: true
@@ -444,6 +445,7 @@ workflows:
             branches:
               only:
                 - develop
+                - fix/geo-ip-fix
           cluster-name: devnet-delta-exchange
           min-replicas: '2'
           max-replicas: '3'

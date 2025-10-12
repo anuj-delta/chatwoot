@@ -113,6 +113,16 @@
       box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
     }
 
+    .card.span-2 {
+      grid-column: span 2;
+    }
+
+    @media (max-width: 900px) {
+      .card.span-2 {
+        grid-column: span 1;
+      }
+    }
+
     .card h2 {
       font-size: 18px;
       margin-bottom: 16px;
@@ -438,10 +448,9 @@
           </div>
         </div>
       </div>
-    </div>
 
-    <!-- File Transfer Test - Full Width Section -->
-    <div class="card" style="margin-bottom: 24px;">
+      <!-- File Transfer Test - Spans 2 columns -->
+      <div class="card span-2">
       <h2>
         <span class="status pending" id="statusFileTransfer"></span>
         File Transfer Test
@@ -1101,9 +1110,9 @@
         if (response.ok && data.success) {
           testResults.geoip = data;
 
-          const location = `${data.city || 'Unknown'}, ${data.region || 'Unknown'}`;
-          const isp = data.connection?.org || 'Unknown';
-          const country = `${data.country || 'Unknown'} (${data.countryCode || 'N/A'})`;
+          const location = `${data.data.city || 'Unknown'}, ${data.data.region || 'Unknown'}`;
+          const isp = data.data.connection?.org || 'Unknown';
+          const country = `${data.data.country || 'Unknown'} (${data.data.countryCode || 'N/A'})`;
 
           document.getElementById('geoipStatus').textContent = '✅ Retrieved';
           document.getElementById('geoipStatus').className = 'metric-value good';
