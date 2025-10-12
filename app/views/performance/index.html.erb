@@ -413,6 +413,31 @@
           </div>
         </div>
       </div>
+
+      <div class="card">
+        <h2>
+          <span class="status pending" id="statusGeoIP"></span>
+          GeoIP Information
+        </h2>
+        <div id="geoipMetrics">
+          <div class="metric">
+            <span class="metric-label">Status</span>
+            <span class="metric-value" id="geoipStatus">Not tested</span>
+          </div>
+          <div class="metric">
+            <span class="metric-label">Location</span>
+            <span class="metric-value" id="geoipLocation">-</span>
+          </div>
+          <div class="metric">
+            <span class="metric-label">ISP</span>
+            <span class="metric-value" id="geoipISP">-</span>
+          </div>
+          <div class="metric">
+            <span class="metric-label">Country</span>
+            <span class="metric-value" id="geoipCountry">-</span>
+          </div>
+        </div>
+      </div>
     </div>
 
     <!-- File Transfer Test - Full Width Section -->
@@ -485,6 +510,7 @@
       database: {},
       redis: {},
       fileTransfer: {},
+      geoip: {},
       logs: []
     };
 
@@ -1059,6 +1085,50 @@
       }
     }
 
+    // Test 8: GeoIP Information
+    async function testGeoIP() {
+      log('Fetching GeoIP information...', 'info');
+      setStatus(document.getElementById('statusGeoIP'), 'testing');
+
+      try {
+        const response = await fetch('https://api.ipwho.org/me', {
+          method: 'GET',
+          cache: 'no-store'
+        });
+
+        const data = await response.json();
+
+        if (response.ok && data.success) {
+          testResults.geoip = data;
+
+          const location = `${data.city || 'Unknown'}, ${data.region || 'Unknown'}`;
+          const isp = data.connection?.org || 'Unknown';
+          const country = `${data.country || 'Unknown'} (${data.countryCode || 'N/A'})`;
+
+          document.getElementById('geoipStatus').textContent = '✅ Retrieved';
+          document.getElementById('geoipStatus').className = 'metric-value good';
+          document.getElementById('geoipLocation').textContent = location;
+          document.getElementById('geoipISP').textContent = isp;
+          document.getElementById('geoipCountry').textContent = country;
+
+          setStatus(document.getElementById('statusGeoIP'), 'success');
+          log(`✓ GeoIP data retrieved: ${country}, ISP: ${isp}`, 'success');
+        } else {
+          testResults.geoip = { success: false, error: data.message || 'Failed to retrieve GeoIP data' };
+          document.getElementById('geoipStatus').textContent = '❌ Failed';
+          document.getElementById('geoipStatus').className = 'metric-value error';
+          setStatus(document.getElementById('statusGeoIP'), 'error');
+          log(`✗ GeoIP request failed: ${data.message || 'Unknown error'}`, 'error');
+        }
+      } catch (error) {
+        testResults.geoip = { success: false, error: error.message };
+        document.getElementById('geoipStatus').textContent = '❌ Error';
+        document.getElementById('geoipStatus').className = 'metric-value error';
+        setStatus(document.getElementById('statusGeoIP'), 'error');
+        log(`✗ GeoIP test error: ${error.message}`, 'error');
+      }
+    }
+
     // Run all tests
     async function runAllTests() {
       const runButton = document.getElementById('runTests');
@@ -1096,6 +1166,9 @@
         await new Promise(resolve => setTimeout(resolve, 500));
 
         await testWebSocket();
+        await new Promise(resolve => setTimeout(resolve, 500));
+
+        await testGeoIP();
 
         log('', 'info');
         log('=== All Tests Complete ===', 'success');
@@ -1219,6 +1292,26 @@
         lines.push(`  Time: ${testResults.websocket.messageRoundtrip.roundtripTime || 'N/A'} ms`);
         if (testResults.websocket.messageRoundtrip.error) {
           lines.push(`  Error: ${testResults.websocket.messageRoundtrip.error}`);
+        }
+      }
+      lines.push('');
+
+      lines.push('--- GEOIP INFORMATION ---');
+      if (testResults.geoip.success) {
+        lines.push(`Continent: ${testResults.geoip.continent || 'N/A'} (${testResults.geoip.continentCode || 'N/A'})`);
+        lines.push(`Country: ${testResults.geoip.country || 'N/A'} (${testResults.geoip.countryCode || 'N/A'})`);
+        lines.push(`Capital: ${testResults.geoip.capital || 'N/A'}`);
+        lines.push(`Region: ${testResults.geoip.region || 'N/A'} (${testResults.geoip.regionCode || 'N/A'})`);
+        lines.push(`City: ${testResults.geoip.city || 'N/A'}`);
+        lines.push(`Postal Code: ${testResults.geoip.postal_Code || 'N/A'}`);
+        if (testResults.geoip.connection) {
+          lines.push(`ISP Number: ${testResults.geoip.connection.number || 'N/A'}`);
+          lines.push(`ISP Organization: ${testResults.geoip.connection.org || 'N/A'}`);
+        }
+      } else {
+        lines.push(`Status: Failed`);
+        if (testResults.geoip.error) {
+          lines.push(`Error: ${testResults.geoip.error}`);
         }
       }
       lines.push('');
