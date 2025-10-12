@@ -993,64 +993,90 @@
         file = new File([blob], 'sample.mp4', { type: 'video/mp4' });
         log(`  ✓ Sample file downloaded: ${(file.size / 1024 / 1024).toFixed(2)} MB`, 'success');
 
-        // Test Upload
-        log(`  → Uploading file: ${file.name} (${(file.size / 1024 / 1024).toFixed(2)} MB)`, 'info');
-        const formData = new FormData();
-        formData.append('file', file);
-
-        const uploadStart = performance.now();
-        const uploadResponse = await fetch('/perf/upload', {
+        // Step 1: Get direct upload URL (simulates real attachment flow)
+        log(`  → Requesting direct upload URL for: ${file.name} (${(file.size / 1024 / 1024).toFixed(2)} MB)`, 'info');
+        
+        const directUploadResponse = await fetch('/perf/direct_upload_url', {
           method: 'POST',
-          body: formData
+          headers: {
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            filename: file.name,
+            byte_size: file.size,
+            content_type: file.type
+          })
         });
 
-        let uploadData;
+        let directUploadData;
         try {
-          uploadData = await uploadResponse.json();
+          directUploadData = await directUploadResponse.json();
         } catch (parseError) {
-          log(`  ✗ Failed to parse upload response as JSON`, 'error');
-          log(`    Status: ${uploadResponse.status} ${uploadResponse.statusText}`, 'error');
-          log(`    URL: ${uploadResponse.url}`, 'error');
+          log(`  ✗ Failed to parse direct upload URL response as JSON`, 'error');
+          log(`    Status: ${directUploadResponse.status} ${directUploadResponse.statusText}`, 'error');
+          log(`    URL: ${directUploadResponse.url}`, 'error');
           
-          // Log response headers
           const headers = {};
-          uploadResponse.headers.forEach((value, key) => {
+          directUploadResponse.headers.forEach((value, key) => {
             headers[key] = value;
           });
           log(`    Headers: ${JSON.stringify(headers, null, 2)}`, 'error');
           
-          // Try to get response text
-          const responseText = await uploadResponse.text();
+          const responseText = await directUploadResponse.text();
           log(`    Response Body: ${responseText.substring(0, 500)}`, 'error');
           
-          throw new Error(`Upload response parsing failed (${uploadResponse.status} ${uploadResponse.statusText})`);
+          throw new Error(`Direct upload URL request failed (${directUploadResponse.status} ${directUploadResponse.statusText})`);
         }
 
-        if (!uploadResponse.ok || uploadData.status !== 'success') {
-          log(`  ✗ Upload failed`, 'error');
-          log(`    Status: ${uploadResponse.status} ${uploadResponse.statusText}`, 'error');
-          log(`    URL: ${uploadResponse.url}`, 'error');
+        if (!directUploadResponse.ok || directUploadData.status !== 'success') {
+          log(`  ✗ Failed to get direct upload URL`, 'error');
+          log(`    Status: ${directUploadResponse.status} ${directUploadResponse.statusText}`, 'error');
+          log(`    Response Data: ${JSON.stringify(directUploadData, null, 2)}`, 'error');
           
-          // Log response headers
+          throw new Error(directUploadData.error || `Direct upload URL request failed (${directUploadResponse.status})`);
+        }
+
+        log(`  ✓ Got direct upload URL (Storage: ${directUploadData.storage_service}, Region: ${directUploadData.region})`, 'success');
+
+        // Step 2: Upload directly to S3 (bypassing Rails server)
+        log(`  → Uploading directly to S3...`, 'info');
+        const uploadStart = performance.now();
+        
+        const s3UploadResponse = await fetch(directUploadData.direct_upload.url, {
+          method: 'PUT',
+          headers: directUploadData.direct_upload.headers,
+          body: file
+        });
+
+        if (!s3UploadResponse.ok) {
+          log(`  ✗ Direct S3 upload failed`, 'error');
+          log(`    Status: ${s3UploadResponse.status} ${s3UploadResponse.statusText}`, 'error');
+          log(`    URL: ${s3UploadResponse.url}`, 'error');
+          
           const headers = {};
-          uploadResponse.headers.forEach((value, key) => {
+          s3UploadResponse.headers.forEach((value, key) => {
             headers[key] = value;
           });
           log(`    Headers: ${JSON.stringify(headers, null, 2)}`, 'error');
-          log(`    Response Data: ${JSON.stringify(uploadData, null, 2)}`, 'error');
           
-          throw new Error(uploadData.error || `Upload failed (${uploadResponse.status} ${uploadResponse.statusText})`);
+          const responseText = await s3UploadResponse.text();
+          log(`    Response Body: ${responseText.substring(0, 500)}`, 'error');
+          
+          throw new Error(`S3 upload failed (${s3UploadResponse.status} ${s3UploadResponse.statusText})`);
         }
 
         const uploadEnd = performance.now();
         const actualUploadTime = Math.round(uploadEnd - uploadStart);
+        const uploadThroughput = file.size > 0 
+          ? ((file.size * 8.0 / 1024.0 / 1024.0) / (actualUploadTime / 1000.0)).toFixed(2)
+          : 0;
 
-        log(`  ✓ Upload complete: ${actualUploadTime}ms (${uploadData.throughput_mbps} Mbps)`, 'success');
+        log(`  ✓ Direct S3 upload complete: ${actualUploadTime}ms (${uploadThroughput} Mbps)`, 'success');
 
         // Display upload results
-        document.getElementById('storageService').textContent = uploadData.storage_service || 'Unknown';
-        document.getElementById('storageRegion').textContent = uploadData.region || '-';
-        document.getElementById('fileSize').textContent = uploadData.file_size_mb + ' MB';
+        document.getElementById('storageService').textContent = directUploadData.storage_service || 'Unknown';
+        document.getElementById('storageRegion').textContent = directUploadData.region || '-';
+        document.getElementById('fileSize').textContent = (file.size / 1024.0 / 1024.0).toFixed(2) + ' MB';
 
         // Format upload time
         const uploadTimeDisplay = actualUploadTime >= 1000
@@ -1059,13 +1085,15 @@
         document.getElementById('uploadTime').textContent = uploadTimeDisplay;
         document.getElementById('uploadTime').className = 'metric-value ' + getColorClass(actualUploadTime, 2000, 5000);
 
-        document.getElementById('uploadSpeed').textContent = uploadData.throughput_mbps + ' Mbps';
+        document.getElementById('uploadSpeed').textContent = uploadThroughput + ' Mbps';
         document.getElementById('uploadSpeed').className = 'metric-value ' + getColorClass(actualUploadTime, 2000, 5000);
 
-        // Test Download
-        log('  → Testing download speed...', 'info');
+        // Step 3: Test download using signed URL (Rails will redirect to S3 signed URL)
+        log('  → Testing download speed from S3 (via signed URL)...', 'info');
         const downloadStart = performance.now();
-        const downloadResponse = await fetch(uploadData.download_url, {
+        
+        // Use Rails ActiveStorage redirect endpoint which generates signed S3 URL
+        const downloadResponse = await fetch(`/rails/active_storage/blobs/redirect/${directUploadData.signed_id}/${encodeURIComponent(file.name)}`, {
           method: 'GET',
           cache: 'no-store'
         });
@@ -1089,8 +1117,8 @@
         await downloadResponse.blob();
         const downloadEnd = performance.now();
         const downloadTime = Math.round(downloadEnd - downloadStart);
-        const downloadThroughput = uploadData.file_size > 0
-          ? ((uploadData.file_size * 8.0 / 1024.0 / 1024.0) / (downloadTime / 1000.0)).toFixed(2)
+        const downloadThroughput = file.size > 0
+          ? ((file.size * 8.0 / 1024.0 / 1024.0) / (downloadTime / 1000.0)).toFixed(2)
           : 0;
 
         log(`  ✓ Download complete: ${downloadTime}ms (${downloadThroughput} Mbps)`, 'success');
@@ -1110,15 +1138,16 @@
         // Store results
         testResults.fileTransfer = {
           fileName: file.name,
-          fileSize: uploadData.file_size,
-          fileSizeMB: uploadData.file_size_mb,
-          storageService: uploadData.storage_service,
-          region: uploadData.region,
+          fileSize: file.size,
+          fileSizeMB: (file.size / 1024.0 / 1024.0).toFixed(2),
+          storageService: directUploadData.storage_service,
+          region: directUploadData.region,
           uploadTime: actualUploadTime,
-          uploadThroughput: uploadData.throughput_mbps,
+          uploadThroughput: uploadThroughput,
           downloadTime: downloadTime,
           downloadThroughput: downloadThroughput,
-          blobId: uploadData.blob_id
+          blobId: directUploadData.blob_id,
+          uploadMethod: 'direct_s3'
         };
 
         setStatus(document.getElementById('statusFileTransfer'), 'success');
@@ -1127,7 +1156,7 @@
 
         // Cleanup uploaded file
         log('  → Cleaning up test file...', 'info');
-        await fetch(`/perf/cleanup/${uploadData.blob_id}`, {
+        await fetch(`/perf/cleanup/${directUploadData.blob_id}`, {
           method: 'DELETE'
         });
         log('  ✓ Test file deleted', 'success');
